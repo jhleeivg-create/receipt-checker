@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>인센티브 영수증 검증기</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --navy:#1E2761; --ice:#CADCFC; --tile:#F4F7FC;
+  --bg:#FBFCFE; --surface:#FFFFFF; --line:#DDE4F0;
+  --ink:#252B3D; --sub:#6B7280;
+  --crit:#B4372E; --crit-bg:#FBEDEB;
+  --warn:#A16207; --warn-bg:#FBF3E2;
+  --ok:#2E7D5B;  --ok-bg:#E9F4EF;
+  --accent:#1E2761; --accent-ink:#FFFFFF;
+  --chip:#EAF0FB;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --navy:#AFC3F5; --ice:#2A3560; --tile:#1B2136;
+    --bg:#12162A; --surface:#1B2136; --line:#323C5C;
+    --ink:#E5E9F5; --sub:#9AA3BC;
+    --crit:#F08A80; --crit-bg:#3A2320;
+    --warn:#E5B356; --warn-bg:#37301A;
+    --ok:#7CC9A6;  --ok-bg:#1D3229;
+    --accent:#AFC3F5; --accent-ink:#12162A;
+    --chip:#242E4E;
+  }
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:14px;line-height:1.55;margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding:28px 20px 80px}
+header h1{font-size:22px;font-weight:700;color:var(--navy);margin:0 0 4px;letter-spacing:-.01em}
+header p{color:var(--sub);margin:0;font-size:13px}
+.privacy{display:inline-flex;align-items:center;gap:6px;background:var(--ok-bg);color:var(--ok);border-radius:4px;padding:2px 8px;font-size:12px;font-weight:500;margin-top:8px}
+.drop{margin-top:20px;border:1.5px dashed var(--line);border-radius:10px;background:var(--surface);padding:34px 20px;text-align:center;cursor:pointer;transition:border-color .15s, background .15s}
+.drop:hover,.drop.over{border-color:var(--navy);background:var(--tile)}
+.drop strong{color:var(--navy)}
+.drop .hint{color:var(--sub);font-size:12px;margin-top:6px}
+.drop:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.filetag{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--sub);margin-top:10px;word-break:break-all}
+.section{margin-top:34px}
+.section>h2{font-size:15px;font-weight:700;color:var(--navy);margin:0 0 4px}
+.section>.desc{color:var(--sub);font-size:12.5px;margin:0 0 12px}
+.months{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.months button,.tgl{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:99px;padding:5px 14px;font:inherit;font-size:13px;cursor:pointer}
+.months button:hover,.tgl:hover{border-color:var(--navy)}
+.months button.on,.tgl.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:500}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.tile{background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.tile .k{font-size:11.5px;color:var(--sub);letter-spacing:.04em}
+.tile .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile.crit .v{color:var(--crit)} .tile.warn .v{color:var(--warn)} .tile.ok .v{color:var(--ok)}
+.finding{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:14px 16px;margin-top:12px}
+.finding.crit{border-left-color:var(--crit)}
+.finding.warn{border-left-color:var(--warn)}
+.finding.info{border-left-color:var(--navy)}
+.finding h3{font-size:14px;margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.finding .why{color:var(--sub);font-size:12.5px;margin:4px 0 0}
+.badge{font-size:11px;font-weight:700;border-radius:4px;padding:2px 7px;letter-spacing:.05em}
+.badge.crit{background:var(--crit-bg);color:var(--crit)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.info{background:var(--chip);color:var(--navy)}
+.tblwrap{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{background:var(--tile);color:var(--sub);font-weight:500;text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td .mono,.mono{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--sub);word-break:break-all}
+tr.grp td{border-top:2px solid var(--line)}
+a.rlink{color:var(--navy)}
+.empty{background:var(--ok-bg);color:var(--ok);border-radius:8px;padding:12px 16px;margin-top:12px;font-weight:500}
+.note{background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:10px 14px;color:var(--sub);font-size:12.5px;margin-top:12px}
+.thumbs{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.thumbs figure{margin:0;width:170px;background:var(--tile);border:1px solid var(--line);border-radius:6px;padding:6px}
+.thumbs img{width:100%;height:210px;object-fit:contain;background:#fff;border-radius:4px;display:block}
+.thumbs figcaption{font-size:11.5px;color:var(--sub);margin-top:5px;line-height:1.4}
+.thumbs figcaption b{color:var(--ink)}
+.thumbs .imgopen{height:210px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;font-weight:500;color:var(--navy);background:var(--chip);border-radius:4px;padding:8px;text-decoration:none}
+.thumbs .imgopen:hover{text-decoration:underline}
+.gallery-grp{margin-top:16px}
+.gallery-grp h4{font-size:13px;margin:0 0 2px;color:var(--ink)}
+.gallery-grp .sub{font-size:11.5px;color:var(--sub);margin:0}
+.imgpairs{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.pair{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;flex-wrap:wrap}
+.pair img{width:150px;max-height:200px;object-fit:contain;background:var(--tile);border:1px solid var(--line);border-radius:4px}
+.pair .meta{font-size:12.5px;min-width:220px;flex:1}
+progress{width:100%;height:6px;margin-top:10px}
+[hidden]{display:none!important}
+footer{margin-top:44px;color:var(--sub);font-size:11.5px;border-top:1px solid var(--line);padding-top:12px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>인센티브 영수증 검증기</h1>
+  <p>네이버폼 응답 엑셀(로우 파일)을 올리면 중복 의심 건을 자동으로 걸러내고, 영수증 사진을 URL로 직접 불러와 페이지 안에서 바로 대조합니다.</p>
+  <span class="privacy">모든 처리는 이 브라우저 안에서만 — 영수증 사진도 내 네이버 접근 권한으로 직접 불러오며 외부로 전송되지 않습니다</span>
+</header>
+
+<div class="drop" id="dropXlsx" tabindex="0" role="button" aria-label="응답 엑셀 파일 선택">
+  <strong>응답 엑셀 파일(.xlsx)을 여기에 끌어다 놓거나 클릭해서 선택</strong>
+  <div class="hint">네이버폼 &gt; 응답 결과 다운로드 원본 그대로. 헤더에 응답일시·판매자 이름·판매점명·판매 모델·영수증 첨부 열이 있으면 됩니다.</div>
+  <div class="filetag" id="xlsxName"></div>
+  <input type="file" id="fileXlsx" accept=".xlsx,.xls" hidden>
+</div>
+
+<div id="results" hidden>
+  <div class="section">
+    <h2>검증 대상 월</h2>
+    <p class="desc">응답일시 기준입니다. 다른 달을 누르면 즉시 다시 검증합니다.</p>
+    <div class="months" id="months"></div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+  <div id="findings"></div>
+
+  <div class="section">
+    <h2>이번 달 영수증 전체 대조</h2>
+    <p class="desc">판매자별로 이번 달 영수증 사진을 전부 나란히 보여줍니다. 같은 종이 영수증을 여러 번 찍은 사진은 여기서 한눈에 드러납니다. 네이버 보안 정책상 사진이 직접 안 뜰 수 있는데, 그 경우 아래 정밀 대조에 이미지를 일괄 등록하면 그 사진들이 여기와 의심 건 갤러리에 자동으로 표시됩니다.</p>
+    <button class="tgl" id="tglGallery">영수증 사진 불러오기</button>
+    <div id="gallery" hidden></div>
+  </div>
+
+  <div class="section">
+    <h2>이미지 파일 정밀 대조</h2>
+    <p class="desc">네이버폼 관리자에서 첨부 이미지를 일괄 다운로드해 전부 넣으세요. 완전히 같은 파일(해시 일치)과 비슷한 사진(유사도)을 자동으로 찾아 신청 건과 연결하고, 등록된 사진은 위 의심 건 갤러리와 전체 대조 화면에도 자동으로 나타납니다.</p>
+    <div class="drop" id="dropImg" tabindex="0" role="button" aria-label="영수증 이미지 선택">
+      <strong>영수증 이미지 파일들을 끌어다 놓거나 클릭해서 선택 (여러 개)</strong>
+      <div class="hint">jpg / jpeg / png. 파일명이 첨부 링크와 같으면 신청 번호가 자동으로 붙습니다.</div>
+      <input type="file" id="fileImg" accept="image/*" multiple hidden>
+    </div>
+    <progress id="imgProg" max="100" value="0" hidden></progress>
+    <div id="imgResults"></div>
+  </div>
+</div>
+
+<footer>판정 기준 — <b>심각</b>: 동일 링크 재사용 · 이월 영수증이 달린 수정 응답 · 동일 인물이 같은 모델에 같은 파일 사용. <b>확인 필요</b>: 같은 파일을 다른 모델 신청 2건에 사용(영수증에 두 품목이 함께 있으면 정상) · 동일 판매자의 같은 모델 복수 신청. <b>참고</b>: 과거 동일 모델 신청 이력. 파일 크기(바이트)까지 같은 사진은 사실상 같은 파일로 간주합니다. 영수증 파일명 맨 앞 17자리는 실제 업로드 시각입니다.</footer>
+</div>
+
+<script>
+'use strict';
+let ROWS = [], SEL = null, IMGMAP = null, FILEMAP = {};
+
+/* ---------- 파일 입력 공통 ---------- */
+function wireDrop(zone, input, handler){
+  zone.addEventListener('click', ()=>input.click());
+  zone.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click();} });
+  input.addEventListener('change', ()=>handler(input.files));
+  ['dragover','dragenter'].forEach(ev=>zone.addEventListener(ev, e=>{e.preventDefault();zone.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>zone.addEventListener(ev, e=>{e.preventDefault();zone.classList.remove('over');}));
+  zone.addEventListener('drop', e=>handler(e.dataTransfer.files));
+}
+
+/* ---------- 엑셀 파싱 ---------- */
+const HDR = {
+  dt:['응답일시'], no:['참여자'], name:['판매자 이름','이름'], phone:['연락처'],
+  store:['판매점명','판매점'], model:['판매 모델','모델'], src:['재고 출처','재고'],
+  receipt:['영수증']
+};
+function pick(headers, keys){
+  for(const k of keys){ const i = headers.findIndex(h=>h && String(h).includes(k)); if(i>=0) return i; }
+  return -1;
+}
+function parseDT(v){
+  if(v instanceof Date) return {t:v, edited:false};
+  const s = String(v||'');
+  const edited = s.includes('수정');
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if(!m) return null;
+  return {t:new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0)), edited};
+}
+function parseReceipt(url){
+  if(!url) return null;
+  let u = url;
+  const q = u.match(/[?&]src=([^&]+)/); if(q) u = decodeURIComponent(q[1]);
+  const f = u.split('/').pop();
+  const m = f.match(/^(\d{17})-(\d+)-([0-9a-f]{6,})\.(\w+)$/i);
+  let up=null, size=null;
+  if(m){
+    up = new Date(+m[1].slice(0,4), +m[1].slice(4,6)-1, +m[1].slice(6,8), +m[1].slice(8,10), +m[1].slice(10,12), +m[1].slice(12,14));
+    size = m[2];
+  }
+  return {url:u, viewer:url, file:f, up, size};
+}
+function handleXlsx(files){
+  const f = files && files[0]; if(!f) return;
+  document.getElementById('xlsxName').textContent = f.name;
+  const rd = new FileReader();
+  rd.onload = e=>{
+    try{
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const ref = XLSX.utils.decode_range(ws['!ref']);
+      let hr=-1, headers=[];
+      for(let r=ref.s.r; r<=Math.min(ref.s.r+10, ref.e.r); r++){
+        const row=[]; for(let c=ref.s.c;c<=ref.e.c;c++){const cell=ws[XLSX.utils.encode_cell({r,c})]; row.push(cell?String(cell.v):'');}
+        if(row.some(v=>v.includes('응답일시'))){hr=r; headers=row; break;}
+      }
+      if(hr<0) throw new Error('헤더 행(응답일시 열)을 찾지 못했습니다. 네이버폼 원본 엑셀인지 확인해 주세요.');
+      const col={}; for(const k in HDR) col[k]=pick(headers,HDR[k]);
+      if(col.receipt<0) throw new Error('영수증 첨부 열을 찾지 못했습니다.');
+      ROWS=[];
+      for(let r=hr+1;r<=ref.e.r;r++){
+        const get=c=>{ if(c<0) return null; return ws[XLSX.utils.encode_cell({r,c:ref.s.c+c})]; };
+        const dcell=get(col.dt); if(!dcell) continue;
+        const dt=parseDT(dcell.v); if(!dt) continue;
+        const rc=get(col.receipt);
+        const link = rc && rc.l ? rc.l.Target : (rc && /^https?:/.test(String(rc.v||'')) ? String(rc.v) : null);
+        ROWS.push({
+          no: col.no>=0 && get(col.no) ? get(col.no).v : r-hr,
+          dt: dt.t, edited: dt.edited,
+          name: col.name>=0&&get(col.name)?String(get(col.name).v):'',
+          phone: col.phone>=0&&get(col.phone)?String(get(col.phone).v):'',
+          store: col.store>=0&&get(col.store)?String(get(col.store).v):'',
+          model: col.model>=0&&get(col.model)?String(get(col.model).v):'',
+          src: col.src>=0&&get(col.src)?String(get(col.src).v):'',
+          rc: parseReceipt(link)
+        });
+      }
+      if(!ROWS.length) throw new Error('데이터 행이 없습니다.');
+      buildMonths(); run();
+      document.getElementById('results').hidden=false;
+    }catch(err){
+      document.getElementById('xlsxName').textContent = '읽기 실패: '+err.message;
+    }
+  };
+  rd.readAsArrayBuffer(f);
+}
+
+/* ---------- 월 선택 ---------- */
+const mkey = d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+function buildMonths(){
+  const ms=[...new Set(ROWS.map(x=>mkey(x.dt)))].sort();
+  SEL = ms[ms.length-1];
+  const box=document.getElementById('months'); box.innerHTML='';
+  ms.forEach(m=>{
+    const b=document.createElement('button'); b.textContent=m.replace('-','년 ')+'월';
+    b.dataset.m=m; if(m===SEL)b.classList.add('on');
+    b.onclick=()=>{SEL=m;[...box.children].forEach(x=>x.classList.toggle('on',x.dataset.m===m));
+      document.getElementById('gallery').hidden=true;document.getElementById('gallery').innerHTML='';
+      document.getElementById('tglGallery').classList.remove('on');
+      document.getElementById('tglGallery').textContent='영수증 사진 불러오기';
+      run();};
+    box.appendChild(b);
+  });
+}
+
+/* ---------- 공통 렌더 ---------- */
+const esc = s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fdt = d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+function rowTd(x){
+  return `<td class="num">${esc(x.no)}</td><td>${fdt(x.dt)}${x.edited?' <span class="badge warn">수정됨</span>':''}</td><td>${esc(x.name)}</td><td>${esc(x.store)}</td><td>${esc(x.model)}</td><td>${esc(x.src)}</td><td>${x.rc?`<a class="rlink" href="${esc(x.rc.viewer)}" target="_blank" rel="noopener"><span class="mono">${esc(x.rc.file)}</span></a>`:'<span class="badge crit">첨부 없음</span>'}</td>`;
+}
+const THEAD = '<tr><th class="num">신청#</th><th>응답일시</th><th>판매자</th><th>판매점</th><th>모델</th><th>재고 출처</th><th>영수증 파일</th></tr>';
+function tbl(groups){
+  let h='<div class="tblwrap"><table><thead>'+THEAD+'</thead><tbody>';
+  groups.forEach(g=>g.forEach((x,i)=>{h+=`<tr${i===0?' class="grp"':''}>${rowTd(x)}</tr>`;}));
+  return h+'</tbody></table></div>';
+}
+function figOf(x, capExtra){
+  if(!x.rc) return '';
+  const local = FILEMAP[x.rc.file];
+  const img = local
+    ? `<img loading="lazy" src="${local}" alt="신청 ${esc(x.no)} 영수증">`
+    : `<img loading="lazy" referrerpolicy="no-referrer" class="rimg" data-view="${esc(x.rc.viewer)}" src="${esc(x.rc.url)}" alt="신청 ${esc(x.no)} 영수증">`;
+  return `<figure>${img}
+    <figcaption><b>신청#${esc(x.no)}</b> ${esc(x.name)} · ${esc(x.model)}<br>${fdt(x.dt).slice(0,10)}${capExtra||''}</figcaption></figure>`;
+}
+function galleryOf(rows){
+  return `<div class="thumbs">${rows.map(x=>figOf(x)).join('')}</div>`;
+}
+function findingBox(sev,title,why,body){
+  const lbl={crit:'심각',warn:'확인 필요',info:'참고'}[sev];
+  return `<div class="finding ${sev}"><h3><span class="badge ${sev}">${lbl}</span>${esc(title)}</h3><p class="why">${esc(why)}</p>${body}</div>`;
+}
+
+/* ---------- 검증 ---------- */
+function run(){
+  const inM = ROWS.filter(x=>mkey(x.dt)===SEL);
+  const F=[]; let nCrit=0,nWarn=0,nInfo=0;
+
+  // C1: 동일 링크 재사용
+  {
+    const by={}; ROWS.forEach(x=>{if(x.rc){(by[x.rc.url]=by[x.rc.url]||[]).push(x);}});
+    const g=Object.values(by).filter(v=>v.length>1 && v.some(x=>mkey(x.dt)===SEL));
+    if(g.length){nCrit+=g.length;F.push(findingBox('crit','같은 영수증 링크를 여러 신청에 사용',
+      '완전히 동일한 첨부 URL이 2건 이상에서 발견되었습니다. 명백한 중복 사용입니다.',
+      tbl(g)+g.map(v=>galleryOf(v)).join('')));}
+  }
+  // C2: 이월 영수증 / 수정 응답
+  {
+    const hits=inM.filter(x=>{
+      if(!x.rc||!x.rc.up) return x.edited;
+      const gap=(x.dt-x.rc.up)/864e5;
+      return gap>2 || x.edited;
+    });
+    if(hits.length){nCrit+=hits.length;F.push(findingBox('crit','이월 영수증이 달렸거나 수정된 응답',
+      '영수증 업로드 시각이 응답일시보다 2일 이상 앞서거나, 과거 응답을 수정해 이번 달로 끌어온 건입니다. 이전에 이미 지급된 영수증의 재사용(이중 청구)일 수 있습니다.',
+      tbl(hits.map(x=>[x]))+galleryOf(hits)+
+      '<div class="note">사진 아래 날짜는 응답일시입니다. 파일명 맨 앞 17자리(실제 업로드 시각)와 비교하세요.</div>'));}
+  }
+  // C3: 파일 크기 토큰 일치 = 사실상 같은 파일
+  {
+    const by={}; ROWS.forEach(x=>{if(x.rc&&x.rc.size){(by[x.rc.size]=by[x.rc.size]||[]).push(x);}});
+    const g=Object.values(by).filter(v=>v.length>1 && v.some(x=>mkey(x.dt)===SEL));
+    const crit=[],warn=[];
+    g.forEach(v=>{
+      const samePerson=new Set(v.map(x=>x.phone||x.name)).size===1;
+      const sameModel=new Set(v.map(x=>x.model)).size===1;
+      (samePerson&&sameModel?crit:warn).push(v);
+    });
+    if(crit.length){nCrit+=crit.length;F.push(findingBox('crit','같은 사진을 같은 모델 신청 여러 건에 사용',
+      '파일 크기가 바이트 단위까지 일치하는 사진이 동일 판매자·동일 모델 신청 여러 건에 첨부되었습니다. 판매 1건을 여러 번 청구했을 가능성이 높습니다.',
+      tbl(crit)+crit.map(v=>galleryOf(v)).join('')));}
+    if(warn.length){nWarn+=warn.length;F.push(findingBox('warn','같은 사진을 서로 다른 신청에 사용',
+      '같은 파일이 2건 이상에 첨부되었습니다. 아래 사진에서 품목 수를 확인하세요 — 한 영수증에 두 품목이 함께 있는 경우(예: 크레오+미로 동시 판매)라면 정상입니다.',
+      tbl(warn)+warn.map(v=>galleryOf(v)).join('')));}
+  }
+  // C4: 선택 월 내 동일 판매자+동일 모델 복수 신청
+  {
+    const by={}; inM.forEach(x=>{const k=(x.phone||x.name)+'|'+x.model;(by[k]=by[k]||[]).push(x);});
+    const g=Object.values(by).filter(v=>v.length>1).sort((a,b)=>b.length-a.length);
+    if(g.length){nWarn+=g.length;F.push(findingBox('warn','같은 판매자가 같은 모델을 이번 달에 여러 번 신청',
+      '실제 판매가 여러 건이면 정상입니다. 아래에 각 건의 영수증 사진을 나란히 붙였으니, 건수만큼 거래일시·승인번호가 서로 다른지 바로 대조하세요.',
+      g.map(v=>`<div class="gallery-grp"><h4>${esc(v[0].name)} · ${esc(v[0].model)} · ${v.length}건 <span class="sub">(${esc(v[0].store)})</span></h4>${galleryOf(v)}</div>`).join('')));}
+  }
+  // C5: 과거 동일 모델 신청 이력
+  {
+    const prev={}; ROWS.forEach(x=>{if(mkey(x.dt)<SEL){const k=(x.phone||x.name)+'|'+x.model;(prev[k]=prev[k]||[]).push(x);}});
+    const seen=new Set(), lines=[];
+    inM.forEach(x=>{const k=(x.phone||x.name)+'|'+x.model;
+      if(prev[k]&&!seen.has(k)){seen.add(k);
+        lines.push(`<tr><td>${esc(x.name)}</td><td>${esc(x.store)}</td><td>${esc(x.model)}</td><td class="num">${inM.filter(y=>(y.phone||y.name)+'|'+y.model===k).length}</td><td class="num">${prev[k].length}</td><td>${prev[k].slice(-3).map(p=>fdt(p.dt).slice(0,10)).join(', ')}</td></tr>`);}
+    });
+    if(lines.length){nInfo+=lines.length;F.push(findingBox('info','과거에도 같은 모델을 신청한 판매자',
+      '반복 판매 자체는 정상이지만, 상습적으로 많은 판매자는 과거 영수증 재사용 여부를 함께 확인할 가치가 있습니다.',
+      `<div class="tblwrap"><table><thead><tr><th>판매자</th><th>판매점</th><th>모델</th><th class="num">이번 달</th><th class="num">과거 누계</th><th>최근 과거 신청일</th></tr></thead><tbody>${lines.join('')}</tbody></table></div>`));}
+  }
+
+  const noR=inM.filter(x=>!x.rc).length;
+  document.getElementById('tiles').innerHTML=
+    `<div class="tile"><div class="k">이번 달 신청</div><div class="v">${inM.length}건</div></div>`+
+    `<div class="tile crit"><div class="k">심각</div><div class="v">${nCrit}</div></div>`+
+    `<div class="tile warn"><div class="k">확인 필요</div><div class="v">${nWarn}</div></div>`+
+    `<div class="tile ok"><div class="k">참고</div><div class="v">${nInfo}</div></div>`+
+    (noR?`<div class="tile crit"><div class="k">영수증 미첨부</div><div class="v">${noR}건</div></div>`:'');
+  document.getElementById('findings').innerHTML =
+    F.length? F.join('') : '<div class="empty">이번 달 신청에서 파일명 기준 중복 의심 건이 발견되지 않았습니다. 아래 영수증 전체 대조로 사진까지 확인하세요.</div>';
+
+  if(IMGMAP) renderImgResults();
+}
+
+/* ---------- 이번 달 전체 갤러리 ---------- */
+function buildGallery(){
+  const g=document.getElementById('gallery');
+  const inM=ROWS.filter(x=>mkey(x.dt)===SEL&&x.rc);
+  const by={};inM.forEach(x=>{const k=(x.phone||x.name);(by[k]=by[k]||[]).push(x);});
+  const groups=Object.values(by).sort((a,b)=>b.length-a.length);
+  g.innerHTML=groups.map(v=>`<div class="gallery-grp"><h4>${esc(v[0].name)} · ${v.length}건 <span class="sub">(${esc(v[0].store)})</span></h4>${galleryOf(v)}</div>`).join('')||'<div class="note">이번 달 영수증 첨부 건이 없습니다.</div>';
+}
+document.getElementById('tglGallery').addEventListener('click', function(){
+  const g=document.getElementById('gallery');
+  if(!g.hidden){g.hidden=true;g.innerHTML='';this.classList.remove('on');this.textContent='영수증 사진 불러오기';return;}
+  buildGallery();
+  g.hidden=false;this.classList.add('on');this.textContent='사진 접기';
+});
+
+/* ---------- 이미지 파일 정밀 대조 ---------- */
+async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+function dhash(img){
+  const cv=document.createElement('canvas');cv.width=9;cv.height=8;
+  const cx=cv.getContext('2d',{willReadFrequently:true});
+  cx.drawImage(img,0,0,9,8);
+  const d=cx.getImageData(0,0,9,8).data;const g=[];
+  for(let i=0;i<72;i++){g.push(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114);}
+  let bits=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++)bits.push(g[r*9+c]<g[r*9+c+1]?1:0);
+  return bits;
+}
+const ham=(a,b)=>a.reduce((s,v,i)=>s+(v^b[i]),0);
+
+async function handleImgs(files){
+  const list=[...files].filter(f=>/image/.test(f.type)||/\.(jpe?g|png)$/i.test(f.name));
+  if(!list.length) return;
+  const prog=document.getElementById('imgProg');prog.hidden=false;prog.value=0;prog.max=list.length;
+  IMGMAP=[];
+  for(const f of list){
+    try{
+      const buf=await f.arrayBuffer();
+      const hash=await sha256(buf);
+      const url=URL.createObjectURL(new Blob([buf]));
+      const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url;});
+      IMGMAP.push({name:f.name,size:buf.byteLength,hash,dh:dhash(img),url});
+      FILEMAP[f.name]=url;
+    }catch(e){}
+    prog.value++;
+  }
+  prog.hidden=true;
+  // 로컬 사진을 의심 건 갤러리·전체 대조에 반영
+  run();
+  const g=document.getElementById('gallery');
+  if(!g.hidden) buildGallery();
+}
+function rowOf(fname){
+  const hit=ROWS.filter(x=>x.rc&&x.rc.file===fname);
+  return hit.length?hit.map(x=>`신청#${x.no} ${esc(x.name)} · ${esc(x.model)} · ${fdt(x.dt).slice(0,10)}`).join(' / '):'(엑셀 신청 건과 파일명 불일치)';
+}
+function renderImgResults(){
+  if(!IMGMAP||!IMGMAP.length)return;
+  const out=[];
+  const byH={};IMGMAP.forEach(m=>{(byH[m.hash]=byH[m.hash]||[]).push(m);});
+  const exact=Object.values(byH).filter(v=>v.length>1);
+  const near=[];
+  for(let i=0;i<IMGMAP.length;i++)for(let j=i+1;j<IMGMAP.length;j++){
+    const a=IMGMAP[i],b=IMGMAP[j];
+    if(a.hash===b.hash)continue;
+    const d=ham(a.dh,b.dh);
+    if(d<=8)near.push([a,b,d]);
+  }
+  const pair=(v,extra)=>`<div class="pair">${v.map(m=>`<img src="${m.url}" alt="">`).join('')}<div class="meta">${extra}${v.map(m=>`<div><span class="mono">${esc(m.name)}</span> → ${rowOf(m.name)}</div>`).join('')}</div></div>`;
+  if(exact.length)out.push(findingBox('crit','완전히 동일한 이미지 파일',
+    '픽셀·바이트가 완전히 같은 파일입니다. 같은 사진을 여러 신청에 제출한 것입니다.',
+    `<div class="imgpairs">${exact.map(v=>pair(v,'<div><span class="badge crit">해시 일치</span></div>')).join('')}</div>`));
+  if(near.length)out.push(findingBox('warn','서로 매우 비슷한 이미지',
+    '같은 영수증을 다시 찍었거나 잘라낸 사진일 수 있습니다. 육안으로 거래일시·승인번호를 대조하세요.',
+    `<div class="imgpairs">${near.map(([a,b,d])=>pair([a,b],`<div><span class="badge warn">유사도 높음 (거리 ${d}/64)</span></div>`)).join('')}</div>`));
+  document.getElementById('imgResults').innerHTML =
+    `<div class="note">${IMGMAP.length}개 이미지 분석 완료 — 동일 ${exact.length}그룹, 유사 ${near.length}쌍</div>`+
+    (out.length?out.join(''):'<div class="empty">동일하거나 유사한 이미지가 없습니다.</div>');
+}
+
+// 원격 이미지 로드 실패 시: 문구 없이 '새 탭에서 보기' 버튼으로 대체
+document.addEventListener('error', e=>{
+  const t=e.target;
+  if(t && t.tagName==='IMG' && t.classList.contains('rimg')){
+    const a=document.createElement('a');
+    a.className='imgopen'; a.href=t.dataset.view||t.src; a.target='_blank'; a.rel='noopener';
+    a.textContent='영수증 새 탭에서 보기 ↗';
+    t.replaceWith(a);
+  }
+}, true);
+
+wireDrop(document.getElementById('dropXlsx'),document.getElementById('fileXlsx'),handleXlsx);
+wireDrop(document.getElementById('dropImg'),document.getElementById('fileImg'),handleImgs);
+</script>
+</body>
+</html>
